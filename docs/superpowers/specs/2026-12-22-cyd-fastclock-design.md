@@ -1,7 +1,7 @@
 # CYD Fast Clock for DCC-EX: Design
 
 Date: 2026-12-22
-Status: draft, waiting for approval (no open questions)
+Status: approved 2026-12-22
 
 ## Intent
 
