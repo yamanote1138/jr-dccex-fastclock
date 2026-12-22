@@ -19,3 +19,6 @@ __pycache__/
 
 # Generated face image for the teaser (regenerate with render_face.py --export-header)
 spike/teaser/src/face_image.h
+
+# Plan execution workspace
+.superpowers/
