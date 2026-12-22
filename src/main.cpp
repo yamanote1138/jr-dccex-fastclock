@@ -1,18 +1,25 @@
-// Temporary bring-up: the face running at x1 from the compile time, with
-// touch calibration and tap positions printed over serial.
+// CYD fast clock for DCC-EX: wiring between the board, the network and the
+// clock logic in lib/clockcore.
 #include <Arduino.h>
+
+#include <optional>
 
 #include "Board.h"
 #include "ClockView.h"
+#include "Config.h"
 #include "FaceRenderer.h"
+#include "FollowClock.h"
+#include "Frames.h"
+#include "LeadClock.h"
+#include "Net.h"
 #include "Storage.h"
 
 LGFX lcd;
 static FaceRenderer face;
-static double startSec = 0;
-static bool wasTouched = false;
-
-static int parse2(const char* s) { return (s[0] - '0') * 10 + (s[1] - '0'); }
+static Net net;
+static Config config;
+static FollowClock follow;
+static std::optional<LeadClock> lead;
 
 static void setupTouch() {
   uint16_t cal[8];
@@ -28,6 +35,54 @@ static void setupTouch() {
   Storage::saveTouchCal(cal);
 }
 
+[[noreturn]] static void configError(const std::string& error) {
+  face.showMessage("CONFIG ERROR", error + "\n\nUpload data/config.json with:\npio run -t uploadfs");
+  Serial.printf("config error: %s\n", error.c_str());
+  for (;;) delay(1000);
+}
+
+static void loadConfig() {
+  std::string text;
+  if (!Storage::loadConfigText(text)) configError("config.json is missing");
+  ConfigResult r = parseConfig(text);
+  if (!r.ok) configError(r.error);
+  config = r.config;
+}
+
+static void setupNet() {
+  net.onConnect([] {
+    uint32_t ms = millis();
+    Serial.println("link up");
+    if (lead) {
+      lead->onConnected(ms);
+    } else {
+      follow.onConnected(ms);
+      net.send(formatQueryClock());
+    }
+  });
+  net.onDisconnect([] {
+    Serial.println("link down");
+    follow.onDisconnected(millis());
+  });
+  net.onFrame([](const std::string& frame) {
+    auto f = parseClockFrame(frame);
+    if (!f) return;
+    Serial.printf("frame <%s>\n", frame.c_str());
+    if (lead) lead->onClockFrame(*f, millis());
+    else follow.onClockFrame(*f, millis());
+  });
+  net.begin(config);
+}
+
+static ClockView currentView(uint32_t ms) {
+  ClockView v = lead ? lead->view(ms) : follow.view(ms);
+  if (v.mode == FaceMode::Real) {
+    if (net.timeValid()) v.seconds = net.localSeconds();
+    else v.mode = FaceMode::NoTime;
+  }
+  return v;
+}
+
 void setup() {
   Serial.begin(115200);
   lcd.init();
@@ -35,17 +90,32 @@ void setup() {
   lcd.setBrightness(kBacklight);
   face.begin();
   setupTouch();
-  const char* t = __TIME__;
-  startSec = parse2(t) * 3600 + parse2(t + 3) * 60 + parse2(t + 6);
-  Serial.printf("bring-up running, free heap %u\n", ESP.getFreeHeap());
+  loadConfig();
+
+  if (config.mode == Mode::Lead) {
+    lead.emplace(config.rates, config.startMinute, config.defaultRate);
+    LeadState saved;
+    if (Storage::loadLeadState(saved)) lead->restore(saved, millis());
+  }
+  setupNet();
+  Serial.printf("fast clock running (%s mode), free heap %u\n",
+                config.mode == Mode::Lead ? "lead" : "follow", ESP.getFreeHeap());
 }
 
 void loop() {
-  ClockView v{FaceMode::Real, fmod(startSec + millis() / 1000.0, 86400.0), 1};
-  face.draw(handAngles(v), faceLabel(v), nullptr);
+  uint32_t ms = millis();
+  net.loop(ms);
 
-  lgfx::touch_point_t tp;
-  bool touched = lcd.getTouch(&tp) > 0;
-  if (touched && !wasTouched) Serial.printf("tap at %d,%d\n", tp.x, tp.y);
-  wasTouched = touched;
+  if (lead) {
+    if (net.linkUp()) {
+      if (auto msg = lead->poll(ms)) {
+        net.send(*msg);
+        Serial.printf("sent %s\n", msg->c_str());
+      }
+    }
+    if (lead->takeSaveRequest(ms)) Storage::saveLeadState(lead->state(ms));
+  }
+
+  ClockView v = currentView(ms);
+  face.draw(handAngles(v), faceLabel(v), nullptr);
 }

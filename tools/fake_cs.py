@@ -11,9 +11,11 @@ It speaks only the clock commands, with the same rules as CommandStation-EX:
 Other frames are logged and ignored.
 
 With --tick RATE it acts like JMRI driving the clock: every 60/RATE real
-seconds it sets the next minute at that rate and broadcasts it.
+seconds it sets the next minute at that rate and broadcasts it. With
+--stop-after SECONDS the ticking stops but clients stay connected, like a
+JMRI pause.
 
-Usage: uv run tools/fake_cs.py [--port 2560] [--start 06:00] [--tick 4]
+Usage: uv run tools/fake_cs.py [--port 2560] [--start 06:00] [--tick 4] [--stop-after 30]
 """
 
 import argparse
@@ -82,9 +84,14 @@ class Server:
             self.clients.discard(writer)
             log(f"disconnected {peer}")
 
-    async def tick(self, rate: int) -> None:
+    async def tick(self, rate: int, stop_after: float | None) -> None:
+        loop = asyncio.get_running_loop()
+        end = loop.time() + stop_after if stop_after else None
         while True:
             await asyncio.sleep(60 / rate)
+            if end and loop.time() > end:
+                log("ticking stopped (clients stay connected)")
+                return
             _, bcast = self.state.handle(f"JC {(self.state.minutes + 1) % 1440} {rate}")
             if bcast:
                 self.broadcast(bcast)
@@ -95,6 +102,7 @@ async def main() -> None:
     p.add_argument("--port", type=int, default=2560)
     p.add_argument("--start", default="06:00", help="starting fast time, HH:MM")
     p.add_argument("--tick", type=int, metavar="RATE", help="drive the clock like JMRI at this rate")
+    p.add_argument("--stop-after", type=float, metavar="SECONDS", help="stop ticking after this long")
     args = p.parse_args()
 
     h, m = (int(x) for x in args.start.split(":"))
@@ -102,7 +110,7 @@ async def main() -> None:
     srv = await asyncio.start_server(server.client, "0.0.0.0", args.port)
     log(f"fake command station on port {args.port}, time {args.start}")
     if args.tick:
-        asyncio.create_task(server.tick(args.tick))
+        asyncio.create_task(server.tick(args.tick, args.stop_after))
     async with srv:
         await srv.serve_forever()
 
