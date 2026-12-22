@@ -1,0 +1,8 @@
+{
+  "wifi": { "ssid": "your-network", "password": "your-password" },
+  "hostname": "fastclock",
+  "dccex": { "host": "dccex-bench.local", "port": 2560 },
+  "mode": "follow",
+  "timezone": "PST8PDT,M3.2.0,M11.1.0",
+  "lead": { "start_time": "06:00", "rates": [1, 2, 3, 4, 6, 8, 10, 12], "default_rate": 4 }
+}
