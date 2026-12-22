@@ -22,3 +22,6 @@ spike/teaser/src/face_image.h
 
 # Plan execution workspace
 .superpowers/
+
+# Generated at build time
+src/generated/
