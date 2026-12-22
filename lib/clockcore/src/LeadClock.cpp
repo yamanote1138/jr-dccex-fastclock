@@ -54,6 +54,9 @@ void LeadClock::reset(uint32_t ms) {
 void LeadClock::onConnected(uint32_t) { sendPending_ = true; }
 
 std::optional<std::string> LeadClock::poll(uint32_t ms) {
+  // Clear an expired warning, so the signed compare in conflict() cannot turn
+  // true again when millis() has moved 2^31 ms on.
+  if (conflictActive_ && static_cast<int32_t>(conflictUntil_ - ms) <= 0) conflictActive_ = false;
   int m = time_.minute(ms);
   bool minuteTick = time_.running() && m != lastSentMinute_;
   if (!sendPending_ && !minuteTick) return std::nullopt;

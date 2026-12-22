@@ -1,5 +1,7 @@
 #include "Net.h"
 
+#include <lwip/sockets.h>
+
 #include <ESPmDNS.h>
 #include <sys/time.h>
 #include <time.h>
@@ -22,6 +24,7 @@ bool Net::wifiUp() const { return WiFi.status() == WL_CONNECTED; }
 void Net::dropLink() {
   client_.stop();
   if (linked_) {
+    Serial.println("net: station link dropped");
     linked_ = false;
     if (onDisconnect_) onDisconnect_();
   }
@@ -45,6 +48,15 @@ bool Net::tryConnect() {
     return false;
   }
   client_.setNoDelay(true);
+  // A station that loses power or reboots sends no FIN, and in follow mode we
+  // send nothing after the first <JC>, so connected() would stay true forever.
+  // Keepalive probes find the dead peer in about 25 s (10 s idle, then three
+  // probes 5 s apart), and connected() then turns false.
+  int on = 1, idle = 10, interval = 5, count = 3;
+  client_.setSocketOption(SOL_SOCKET, SO_KEEPALIVE, &on, sizeof on);
+  client_.setSocketOption(IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof idle);
+  client_.setSocketOption(IPPROTO_TCP, TCP_KEEPINTVL, &interval, sizeof interval);
+  client_.setSocketOption(IPPROTO_TCP, TCP_KEEPCNT, &count, sizeof count);
   return true;
 }
 

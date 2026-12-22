@@ -104,6 +104,16 @@ void test_conflict() {
   TEST_ASSERT_FALSE(lc.conflict(60020));
 }
 
+// The warning must not come back when millis() has moved 2^31 ms on.
+void test_conflict_expires_for_good() {
+  LeadClock lc = makeClock();
+  lc.onConnected(0);
+  lc.poll(0);
+  lc.onClockFrame({100, 2}, 20);
+  lc.poll(70000);
+  TEST_ASSERT_FALSE(lc.conflict(60020u + 0x80000001u));
+}
+
 void test_save_requests() {
   LeadClock lc = makeClock();
   lc.nextRate(0);
@@ -129,6 +139,7 @@ int main() {
   RUN_TEST(test_next_rate);
   RUN_TEST(test_restore_stopped);
   RUN_TEST(test_conflict);
+  RUN_TEST(test_conflict_expires_for_good);
   RUN_TEST(test_save_requests);
   return UNITY_END();
 }

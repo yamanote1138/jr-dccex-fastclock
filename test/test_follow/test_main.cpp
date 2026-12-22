@@ -55,14 +55,53 @@ void test_no_rate_keeps_last() {
   TEST_ASSERT_EQUAL_INT(4, f.rate());
 }
 
+// A time with no rate (the reply to <JC>) shows the minute, stopped, until a
+// broadcast tells us the rate. Frozen hands must not say FAST.
 void test_no_rate_unknown() {
   FollowClock f;
   f.onConnected(0);
   f.onClockFrame(frame(375, std::nullopt), 0);
-  ClockView v = f.view(30000);
-  TEST_ASSERT_TRUE(v.mode == FaceMode::Fast);
+  ClockView v = f.view(1000);
+  TEST_ASSERT_TRUE(v.mode == FaceMode::Stopped);
   TEST_ASSERT_EQUAL_INT(0, v.rate);
   TEST_ASSERT_DOUBLE_WITHIN(0.01, 22500.0, v.seconds);
+}
+
+// A station that no master has set since boot answers <JC> with minute 0.
+void test_unset_station_stays_real() {
+  FollowClock f;
+  f.onConnected(0);
+  f.onClockFrame(frame(0, std::nullopt), 100);
+  TEST_ASSERT_TRUE(f.view(1000).mode == FaceMode::Real);
+  TEST_ASSERT_FALSE(f.hasFrame());
+}
+
+// Newer stations include the rate in the reply, so an unset one says <jC 0 0>.
+void test_unset_station_with_rate_zero_stays_real() {
+  FollowClock f;
+  f.onConnected(0);
+  f.onClockFrame(frame(0, 0), 100);
+  TEST_ASSERT_TRUE(f.view(1000).mode == FaceMode::Real);
+}
+
+// A master that sets midnight broadcasts a rate, so that frame counts.
+void test_midnight_with_rate_counts() {
+  FollowClock f;
+  f.onConnected(0);
+  f.onClockFrame(frame(0, 4), 100);
+  TEST_ASSERT_TRUE(f.view(1000).mode == FaceMode::Fast);
+}
+
+// A restarted station may run at another rate; do not carry the old one over.
+void test_reconnect_forgets_rate() {
+  FollowClock f;
+  f.onConnected(0);
+  f.onClockFrame(frame(375, 4), 0);
+  f.onDisconnected(1000);
+  f.onConnected(2000);
+  f.onClockFrame(frame(400, std::nullopt), 2100);
+  TEST_ASSERT_TRUE(f.view(3000).mode == FaceMode::Stopped);
+  TEST_ASSERT_EQUAL_INT(0, f.rate());
 }
 
 void test_rate_zero_stops() {
@@ -107,6 +146,10 @@ int main() {
   RUN_TEST(test_stalls_to_stopped);
   RUN_TEST(test_no_rate_keeps_last);
   RUN_TEST(test_no_rate_unknown);
+  RUN_TEST(test_unset_station_stays_real);
+  RUN_TEST(test_unset_station_with_rate_zero_stays_real);
+  RUN_TEST(test_midnight_with_rate_counts);
+  RUN_TEST(test_reconnect_forgets_rate);
   RUN_TEST(test_rate_zero_stops);
   RUN_TEST(test_disconnect_real);
   RUN_TEST(test_reconnect_waits);
