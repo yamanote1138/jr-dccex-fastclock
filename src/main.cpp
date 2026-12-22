@@ -12,6 +12,7 @@
 #include "Frames.h"
 #include "LeadClock.h"
 #include "Net.h"
+#include "Overlay.h"
 #include "Storage.h"
 
 LGFX lcd;
@@ -20,6 +21,8 @@ static Net net;
 static Config config;
 static FollowClock follow;
 static std::optional<LeadClock> lead;
+static OverlayTimer overlayTimer;
+static bool wasTouched = false;
 
 static void setupTouch() {
   uint16_t cal[8];
@@ -83,6 +86,51 @@ static ClockView currentView(uint32_t ms) {
   return v;
 }
 
+static NetStatus netStatus() {
+  return {net.wifiUp(), net.linkUp(), config.host, config.port, follow.hasFrame(), follow.lastFrameMs()};
+}
+
+static OverlayModel overlayFor(const ClockView& v, uint32_t ms) {
+  if (lead) return leadOverlay(v, lead->startMinute(), lead->conflict(ms), netStatus());
+  return followOverlay(v, netStatus(), ms);
+}
+
+static void apply(Action a, uint32_t ms) {
+  switch (a) {
+    case Action::StartStop: lead->toggleRunning(ms); break;
+    case Action::NextRate: lead->nextRate(ms); break;
+    case Action::HourDown: lead->addMinutes(-60, ms); break;
+    case Action::HourUp: lead->addMinutes(60, ms); break;
+    case Action::MinDown: lead->addMinutes(-1, ms); break;
+    case Action::MinUp: lead->addMinutes(1, ms); break;
+    case Action::Reset: lead->reset(ms); break;
+    case Action::None: break;
+  }
+}
+
+// A tap while hidden shows the overlay. A tap on a button acts and keeps it
+// open; a tap anywhere else hides it.
+static void handleTouch(const ClockView& v, uint32_t ms) {
+  int x = 0, y = 0;
+  bool touched = readTouch(x, y);
+  bool pressed = touched && !wasTouched;
+  wasTouched = touched;
+  if (!pressed) return;
+
+  if (!overlayTimer.visible(ms)) {
+    overlayTimer.show(ms);
+    return;
+  }
+  Action a = hitTest(overlayFor(v, ms), x, y);
+  Serial.printf("tap at %d,%d -> action %d\n", x, y, static_cast<int>(a));
+  if (a == Action::None) {
+    overlayTimer.hide();
+  } else {
+    apply(a, ms);
+    overlayTimer.show(ms);
+  }
+}
+
 void setup() {
   Serial.begin(115200);
   lcd.init();
@@ -117,5 +165,12 @@ void loop() {
   }
 
   ClockView v = currentView(ms);
-  face.draw(handAngles(v), faceLabel(v), nullptr);
+  handleTouch(v, ms);
+  if (overlayTimer.visible(ms)) {
+    v = currentView(ms);  // a button may have changed the time
+    OverlayModel m = overlayFor(v, ms);
+    face.draw(handAngles(v), faceLabel(v), &m);
+  } else {
+    face.draw(handAngles(v), faceLabel(v), nullptr);
+  }
 }

@@ -77,3 +77,16 @@ public:
 };
 
 extern LGFX lcd;
+
+// Reads one touch in screen coordinates. This clone panel answers the
+// rotation commands differently from a real ILI9341 (only rotation 6 shows
+// the picture upright), and LovyanGFX's touch mapping assumes the real chip,
+// so calibrated touches come out rotated 180 degrees. Calibration cannot fix
+// this, because LovyanGFX calibrates in its own model of the rotation.
+inline bool readTouch(int& x, int& y) {
+  lgfx::touch_point_t tp;
+  if (lcd.getTouch(&tp) == 0) return false;
+  x = lcd.width() - 1 - tp.x;
+  y = lcd.height() - 1 - tp.y;
+  return true;
+}
