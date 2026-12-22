@@ -16,3 +16,6 @@ dcc_ex_fast_clock_timeprovider_handoff.md
 
 .DS_Store
 __pycache__/
+
+# Generated face image for the teaser (regenerate with render_face.py --export-header)
+spike/teaser/src/face_image.h
