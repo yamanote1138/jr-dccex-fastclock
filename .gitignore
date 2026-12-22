@@ -1,0 +1,18 @@
+# PlatformIO
+.pio/
+.vscode/
+
+# Real config holds WiFi credentials; commit data/config.example.json instead
+data/config.json
+
+# Factory flash backup of the owner's board
+backup/
+
+# Spike render output
+spike/out/
+
+# Private notes
+dcc_ex_fast_clock_timeprovider_handoff.md
+
+.DS_Store
+__pycache__/
